@@ -104,9 +104,48 @@ La versión gratuita de DIALux solo admite luminarias de fabricantes miembros de
 
 Desinstalar (no borra la carpeta `DIALux`): `./dialux desinstalar`
 
+## Arreglos incluidos
+
+Todo lo que fallaba al usar DIALux en el Mac y ya está corregido. Se aplica solo al instalar o al abrir. Si instalaste antes, guarda tu trabajo, cierra DIALux, deja el instalador de DIALux 14.1 en Descargas y ejecuta:
+
+```bash
+git pull
+./dialux apagar
+./dialux abrir
+```
+
+**Informes en PDF** (los que ya tenías hay que exportarlos de nuevo)
+
+| Qué pasaba | Causa | Arreglo | Cambio |
+|---|---|---|---|
+| Salían en blanco | Faltaba el servicio *DIAL Communication Framework*, al que DIALux pide la lista de fabricantes | Se instala el que trae el propio DIALux (`vm/servicio.sh`) | [`0270f7b`](https://github.com/efloresaraya/dialux-mac/commit/0270f7b) |
+| Volvían a salir en blanco tras varios cierres bruscos | Ese servicio cuenta los cierres bruscos (apagar con DIALux abierto, por ejemplo) y con 10 no arranca | La cuenta vuelve a cero en cada apertura (`vm/ejecutar.sh`) | [`182a03b`](https://github.com/efloresaraya/dialux-mac/commit/182a03b) |
+| Se perdía la última línea de algunos textos | Wine reserva menos altura que Windows (`GdipMeasureString`) | Medida de texto como la de Windows (`vm/gdiplus/`) | [`0270f7b`](https://github.com/efloresaraya/dialux-mac/commit/0270f7b) |
+| Títulos demasiado gruesos | Wine trata como negrita la letra SemiBold | Se distingue la negrita real (`vm/gdiplus/`) | [`0270f7b`](https://github.com/efloresaraya/dialux-mac/commit/0270f7b) |
+| WP1, X e Y cortadas en los planos | FreeType deformaba la fuente Tahoma de Wine a tamaños mínimos | Se corrige esa fuente (`vm/tahoma.py`) | [`182a03b`](https://github.com/efloresaraya/dialux-mac/commit/182a03b) |
+
+**Apertura, pantalla y teclado**
+
+| Qué pasaba | Causa | Arreglo | Cambio |
+|---|---|---|---|
+| A veces no abría | Quedaban procesos sin ventana de la vez anterior y contaban como abiertos | Se limpian y se reintenta (`vm/abrir.sh`) | [`0270f7b`](https://github.com/efloresaraya/dialux-mac/commit/0270f7b) |
+| Se cerraba al escribir en un campo, por ejemplo al crear la cuenta | .NET necesita Arial y no estaba | Se sustituye por Liberation Sans (`vm/registro.reg`) | [`e521c29`](https://github.com/efloresaraya/dialux-mac/commit/e521c29) |
+| Fallaba la lista de idiomas | .NET no la obtiene bien con ICU en Wine | Se usa `DOTNET_SYSTEM_GLOBALIZATION_USENLS=1` (`vm/ejecutar.sh`) | [`e521c29`](https://github.com/efloresaraya/dialux-mac/commit/e521c29) |
+| La resolución no era la del Mac | Era fija, 1920x1080 | Toma la forma de tu pantalla, con Full HD como tope para no frenar el 3D (`dialux`) | [`0270f7b`](https://github.com/efloresaraya/dialux-mac/commit/0270f7b) |
+| No se podía escribir @ ni otros símbolos | La tecla Option llegaba como Alt | Funciona como AltGr (`vm/abrir.sh`) | [`af272f5`](https://github.com/efloresaraya/dialux-mac/commit/af272f5) |
+
+**Cálculo y archivos**
+
+| Qué pasaba | Causa | Arreglo | Cambio |
+|---|---|---|---|
+| El cálculo se quedaba en 0 % | Usaba ZeroMQ con sockets AF_UNIX, que Wine no admite | Se activan las tuberías con nombre que ya trae DIALux (`vm/ejecutar.sh`) | [`a9b19a6`](https://github.com/efloresaraya/dialux-mac/commit/a9b19a6) |
+| No aparecían las carpetas del Mac al guardar | DIALux solo ve la carpeta compartida, y no era fácil encontrarla | Acceso **Carpeta del Mac** en las ventanas de abrir y guardar; el resto del Mac sigue oculto por seguridad (`vm/ejecutar.sh`) | [`0270f7b`](https://github.com/efloresaraya/dialux-mac/commit/0270f7b) |
+
+Lo que sigue sin resolver o sin probar está en [Límites conocidos](#límites-conocidos).
+
 ## Límites conocidos
 
-- **Estado de las pruebas:** comprobados la instalación limpia, el inicio de sesión, las vistas 2D y 3D, un cálculo con 10 luminarias (24 s), la carpeta compartida, el cambio de memoria y el informe en PDF. Un informe de 28 páginas se comparó con el que generó Windows del mismo proyecto: mismas páginas y mismas líneas de texto; algún resultado cambia en 1 lx o 0,01 por recalcularlo, y la etiqueta del plano de trabajo sale algo cortada en el dibujo. **Sin probar aún:** imprimir y exportar a otros formatos.
+- **Estado de las pruebas:** comprobados la instalación limpia, el inicio de sesión, las vistas 2D y 3D, un cálculo con 10 luminarias (24 s), la carpeta compartida, el cambio de memoria y el informe en PDF. Un informe de 28 páginas se comparó con el que generó Windows del mismo proyecto: mismas páginas y mismas líneas de texto, y algún resultado cambia en 1 lx o 0,01 por recalcularlo. Ese PDF se hizo con una versión anterior de DIALux y antes de los últimos cambios del proyecto, así que algunos planos no son idénticos: el nuestro muestra también el contorno exterior del edificio en la lista de locales. **Sin probar aún:** imprimir y exportar a otros formatos.
 - El 3D lo dibuja el procesador, no la GPU. Medido en un M4 Pro a 1920x1080 con un gimnasio de 10 luminarias y máquinas: 28 imágenes por segundo con 8 núcleos, 18 con 4 y 10 con 2.
 - Hangover 12.0-rc3 es una versión preliminar. Guarda copias de lo importante.
 - Solo se ha probado el instalador 14.1 (5.14.1.2). Con otra versión, el extractor avisa y puede detenerse. No uses el actualizador interno de DIALux.
@@ -123,20 +162,13 @@ Mac → Lima (máquina virtual) → Ubuntu ARM → Hangover (Wine + FEX) → DIA
 2. `vm/preparar.sh` instala [Hangover](https://github.com/AndreRH/hangover), que ejecuta programas de Windows x86 en ARM.
 3. `vm/extraer.py` abre el instalador sin ejecutarlo y comprueba cada archivo con su CRC.
 4. `vm/instalar.sh` coloca DIALux, .NET 8 y Visual C++, y ejecuta los instaladores de la licencia y del servicio *DIAL Communication Framework* que trae el propio DIALux. No se modifica ningún archivo de DIALux.
-5. `vm/gdiplus/` corrige dos funciones de texto de Wine (código en `medir.c`, se recompila con `compilar.sh`).
+5. `vm/gdiplus/` corrige dos funciones de texto de Wine (código en `medir.c`, se recompila con `compilar.sh`) y `vm/tahoma.py`, su fuente Tahoma.
 
 **Qué se descartó y por qué**
 
 - *Wine con Rosetta*: Rosetta falla al cargar el componente de licencias (error interno de AVX).
 - *Hangover 11.16*: le falta el cifrado 3DES que pide DIALux.
 - *`msiexec`*: se quedaba colgado con Rosetta; los MSI se extraen con `msitools`.
-- *Sin Arial*: .NET cierra el programa al escribir en un campo; se sustituye por Liberation Sans.
-- *Cálculo con ZeroMQ*: usa sockets AF_UNIX, que Wine no admite; se activa el modo de tuberías con nombre que trae DIALux.
-- *Informes sin el servicio DIAL Communication Framework*: DIALux le pide la lista de fabricantes y, si no responde, deja el informe en blanco sin avisar.
-- *El servicio cuenta los cierres bruscos*: con 10 (apagar la máquina con DIALux abierto, por ejemplo) se niega a arrancar y el informe sale en blanco; `vm/ejecutar.sh` pone la cuenta a cero al abrir.
-- *Etiquetas cortadas en los planos* (WP1, X, Y): FreeType deformaba la Tahoma de Wine a tamaños mínimos; lo corrige `vm/tahoma.py`.
-- *Medida de texto de Wine* (`GdipMeasureString`): reserva menos altura que Windows y el PDF perdía la última línea de cada texto; lo corrige `vm/gdiplus/`.
-- *Idiomas por ICU*: falla la lista de idiomas; se usa `DOTNET_SYSTEM_GLOBALIZATION_USENLS=1`.
 
 ## Seguridad
 
