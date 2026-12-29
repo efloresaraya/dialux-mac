@@ -65,6 +65,16 @@ Guárdalos en **Documentos** dentro de DIALux: es la carpeta **`DIALux`** de tu 
 
 Lo que guardes en otro sitio queda dentro de la máquina virtual y se pierde al desinstalar.
 
+## Luminarias
+
+El botón *Luminaire Finder* de DIALux no abre nada, porque dentro no hay navegador. Hazlo desde el Mac:
+
+1. Abre [luminaires.dialux.com](https://luminaires.dialux.com) y descarga la luminaria (ULD, LDT o IES).
+2. Guárdala en la carpeta **`DIALux`** de tu usuario.
+3. En DIALux: **File → Import → Luminaire file…** y búscala en Documentos.
+
+La versión gratuita de DIALux solo admite luminarias de fabricantes miembros de DIALux; las demás requieren su versión de pago.
+
 ## Si algo falla
 
 | Problema | Solución |
@@ -75,13 +85,15 @@ Lo que guardes en otro sitio queda dentro de la máquina virtual y se pierde al 
 | Se cerró o no responde | `./dialux apagar` y vuelve a abrir |
 | macOS bloquea un `.command` | Pasa si bajaste el ZIP: usa `git clone`, o clic derecho → Abrir |
 | Moviste la carpeta del repo | `./dialux acceso` |
+| El cálculo se queda en 0 % | Actualiza con `git pull`, apaga y vuelve a abrir |
+| Quiero DIALux en otro idioma | **File → Settings → General settings → Common → Language** |
 | Otra cosa | `./dialux diagnostico` y envía el resultado |
 
 Desinstalar (no borra la carpeta `DIALux`): `./dialux desinstalar`
 
 ## Límites conocidos
 
-- **Estado de las pruebas:** instalación limpia, apertura, formularios, carpeta compartida y cambio de memoria, comprobados. La vista 3D, los cálculos y la exportación **aún no se han probado**.
+- **Estado de las pruebas:** comprobados la instalación limpia, el inicio de sesión, las vistas 2D y 3D, un cálculo sencillo de luz natural, la carpeta compartida y el cambio de memoria. **Sin probar aún:** cálculos con luminarias, proyectos grandes, y guardar, exportar o imprimir.
 - El 3D lo dibuja el procesador, no la GPU: los proyectos grandes pueden ir lentos.
 - Hangover 12.0-rc3 es una versión preliminar. Guarda copias de lo importante.
 - Solo se ha probado el instalador 14.1 (5.14.1.2). Con otra versión, el extractor avisa y puede detenerse. No uses el actualizador interno de DIALux.
@@ -105,6 +117,7 @@ Mac → Lima (máquina virtual) → Ubuntu ARM → Hangover (Wine + FEX) → DIA
 - *Hangover 11.16*: le falta el cifrado 3DES que pide DIALux.
 - *`msiexec`*: se quedaba colgado con Rosetta; los MSI se extraen con `msitools`.
 - *Sin Arial*: .NET cierra el programa al escribir en un campo; se sustituye por Liberation Sans.
+- *Cálculo con ZeroMQ*: usa sockets AF_UNIX, que Wine no admite; se activa el modo de tuberías con nombre que trae DIALux.
 - *Idiomas por ICU*: falla la lista de idiomas; se usa `DOTNET_SYSTEM_GLOBALIZATION_USENLS=1`.
 
 ## Seguridad

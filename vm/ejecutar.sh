@@ -2,4 +2,7 @@
 # Como dlx: abre DIALux. USENLS evita un fallo de la lista de idiomas de .NET con Wine.
 export DOTNET_ROOT='C:\Program Files\dotnet\x64' DOTNET_SYSTEM_GLOBALIZATION_USENLS=1
 cd "$WINEPREFIX/drive_c/Program Files/DIAL GmbH/DIALux" || exit 1
+# El cálculo corre en otro proceso. Por defecto se comunican con ZeroMQ (sockets AF_UNIX, que Wine no admite)
+# y se queda en 0 %. DIALux trae otro modo, tuberías con nombre (0), que sí funciona.
+wine reg add 'HKCU\Software\DIAL GmbH\DIALux 5.0\Calculation' /v PipeStreamType /t REG_DWORD /d 0 /f >/dev/null 2>&1
 wine DIALux_x64.exe /Loader:DxLoader > ~/dialux.log 2>&1; echo "codigo de salida: $?" >> ~/dialux.log
