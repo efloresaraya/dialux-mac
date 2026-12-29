@@ -60,9 +60,22 @@ Por defecto usa la mitad de la memoria del Mac, entre 4 y 16 GB. Siempre se rese
 
 Para cambiar memoria o núcleos hay que apagar DIALux; el programa te avisa antes. La resolución se aplica al cerrar DIALux y volver a abrirlo.
 
+## Abrir archivos desde Finder
+
+Clic derecho en el archivo → **Abrir con → DIALux**, o arrástralo al icono de DIALux. También: `./dialux abrir archivo.evo`.
+
+- **Proyectos (`.evo`)**: se abren directamente si DIALux estaba cerrado. Si ya estaba abierto, un aviso te dice dónde encontrarlo.
+- **IFC, planos (DWG, DXF) y luminarias (ULD, LDT, IES)**: quedan en **Carpeta del Mac**, listos para importar.
+
+Si el archivo está en otra carpeta, se copia a `DIALux` sin reemplazar nada, y **DIALux trabaja con esa copia**: el original no cambia.
+
+**¿Prefieres buscarlos desde DIALux?** Abre `5 Ver mis carpetas en DIALux` o ejecuta `./dialux finder si`. Verás *Escritorio del Mac*, *Documentos del Mac* y *Descargas del Mac* en las ventanas de abrir e importar. Son **solo para leer**: guarda en *Carpeta del Mac*. DIALux tiene acceso a internet y podrá leer todo lo que haya ahí, por eso viene desactivado. Se quita con `./dialux finder no`.
+
+**Importar IFC requiere DIALux Pro**, también en Windows: es de pago, con [30 días de prueba](https://www.dialux.com/en-GB/dialux-pro). Con la versión gratuita, *Import IFC* muestra la ventana de Pro en vez de dejarte elegir el archivo.
+
 ## Tus proyectos
 
-Guárdalos en **Documentos** dentro de DIALux: es la carpeta **`DIALux`** de tu usuario en el Mac. Pon ahí también los planos (DWG, PDF) y luminarias (LDT, IES) que quieras importar. DIALux no ve ninguna otra carpeta del Mac: por eso al guardar un informe no aparecen Escritorio, Descargas ni las demás del Finder. En las ventanas de abrir y guardar, elige **Carpeta del Mac** (o *Documents*, es la misma) y luego ábrelo desde el Mac con `./dialux proyectos`.
+Guárdalos en **Documentos** dentro de DIALux: es la carpeta **`DIALux`** de tu usuario en el Mac. Pon ahí también los planos (DWG, PDF) y luminarias (LDT, IES) que quieras importar. De fábrica DIALux no ve ninguna otra carpeta del Mac. En las ventanas de abrir y guardar, elige **Carpeta del Mac** (o *Documents*, es la misma) y luego ábrelo desde el Mac con `./dialux proyectos`.
 
 Para el informe en PDF: **Documentation → Show entire documentation → Save as… → PDF**.
 
@@ -91,6 +104,9 @@ La versión gratuita de DIALux solo admite luminarias de fabricantes miembros de
 | No acepta la clave | `./dialux clave` y pega con ⌘V |
 | No sale la @ | Se escribe igual que en el Mac (⌥2 en teclado español). Si no sale, actualiza con `git pull`, apaga y vuelve a abrir |
 | Pantalla negra | Espera 2 minutos mientras carga |
+| *Import IFC* muestra una ventana de DIALux Pro | Esa función es de pago: activa la prueba de 30 días o tu suscripción |
+| No aparece «Abrir con → DIALux» | `./dialux acceso` |
+| No veo mis carpetas del Mac | `./dialux finder si` |
 | A veces no abre | Actualiza con `git pull`: ahora limpia lo que quedó a medio cerrar y reintenta |
 | No calza con la pantalla | `./dialux resolucion auto`, cierra DIALux y vuelve a abrirlo |
 | El 3D va lento | `./dialux nucleos 8` (o los que tenga tu Mac) y `./dialux resolucion 1280x800` |
@@ -111,6 +127,7 @@ Todo lo que fallaba al usar DIALux en el Mac y ya está corregido. Se aplica sol
 ```bash
 git pull
 ./dialux apagar
+./dialux acceso
 ./dialux abrir
 ```
 
@@ -141,12 +158,13 @@ git pull
 |---|---|---|---|
 | El cálculo se quedaba en 0 % | Usaba ZeroMQ con sockets AF_UNIX, que Wine no admite | Se activan las tuberías con nombre que ya trae DIALux (`vm/ejecutar.sh`) | [`a9b19a6`](https://github.com/efloresaraya/dialux-mac/commit/a9b19a6) |
 | No aparecían las carpetas del Mac al guardar | DIALux solo ve la carpeta compartida, y no era fácil encontrarla | Acceso **Carpeta del Mac** en las ventanas de abrir y guardar; el resto del Mac sigue oculto por seguridad (`vm/ejecutar.sh`) | [`0270f7b`](https://github.com/efloresaraya/dialux-mac/commit/0270f7b) |
+| No se podían abrir archivos desde Finder ni ver sus carpetas | El icono no aceptaba archivos y DIALux solo ve la carpeta compartida | «Abrir con → DIALux» y, si se activa, Escritorio, Documentos y Descargas en solo lectura (`dialux`, `vm/aislado.sh`) | Este cambio |
 
 Lo que sigue sin resolver o sin probar está en [Límites conocidos](#límites-conocidos).
 
 ## Límites conocidos
 
-- **Estado de las pruebas:** comprobados la instalación limpia, el inicio de sesión, las vistas 2D y 3D, un cálculo con 10 luminarias (24 s), la carpeta compartida, el cambio de memoria y el informe en PDF. Un informe de 28 páginas se comparó con el que generó Windows del mismo proyecto: mismas páginas y mismas líneas de texto, y algún resultado cambia en 1 lx o 0,01 por recalcularlo. Ese PDF se hizo con una versión anterior de DIALux y antes de los últimos cambios del proyecto, así que algunos planos no son idénticos: el nuestro muestra también el contorno exterior del edificio en la lista de locales. **Sin probar aún:** imprimir y exportar a otros formatos.
+- **Estado de las pruebas:** comprobados la instalación limpia, el inicio de sesión, las vistas 2D y 3D, un cálculo con 10 luminarias (24 s), la carpeta compartida, el cambio de memoria y el informe en PDF. Un informe de 28 páginas se comparó con el que generó Windows del mismo proyecto: mismas páginas y mismas líneas de texto, y algún resultado cambia en 1 lx o 0,01 por recalcularlo. Ese PDF se hizo con una versión anterior de DIALux y antes de los últimos cambios del proyecto, así que algunos planos no son idénticos: el nuestro muestra también el contorno exterior del edificio en la lista de locales. **Sin probar aún:** completar una importación de IFC (requiere Pro), imprimir y exportar a otros formatos.
 - El 3D lo dibuja el procesador, no la GPU. Medido en un M4 Pro a 1920x1080 con un gimnasio de 10 luminarias y máquinas: 28 imágenes por segundo con 8 núcleos, 18 con 4 y 10 con 2.
 - Hangover 12.0-rc3 es una versión preliminar. Guarda copias de lo importante.
 - Solo se ha probado el instalador 14.1 (5.14.1.2). Con otra versión, el extractor avisa y puede detenerse. No uses el actualizador interno de DIALux.
@@ -174,7 +192,7 @@ Mac → Lima (máquina virtual) → Ubuntu ARM → Hangover (Wine + FEX) → DIA
 ## Seguridad
 
 - Lima y Hangover se comprueban con su huella SHA-256 antes de instalarse.
-- DIALux corre con un usuario sin permisos de administrador y solo ve la carpeta de proyectos.
+- DIALux corre con un usuario sin permisos de administrador y solo ve la carpeta de proyectos. Con `./dialux finder si` también lee Escritorio, Documentos y Descargas, sin poder cambiarlos.
 - Puede usar la web (puertos 80 y 443), pero no alcanza tu Mac ni tu red local. Sin internet: `./dialux abrir --sin-red`.
 - La pantalla solo escucha en este Mac (`127.0.0.1`) y tiene una clave aleatoria.
 

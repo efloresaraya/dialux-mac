@@ -1,5 +1,5 @@
 #!/bin/bash
-# Uso: abrir.sh ANCHOxALTO [--red]   Responde: YA (estaba abierto), LISTO, LENTO (sigue cargando) o FALLO
+# Uso: abrir.sh ANCHOxALTO --red|'' [archivo de la carpeta de proyectos]   Responde: YA (estaba abierto), LISTO, LENTO (sigue cargando) o FALLO
 case "$1" in *[!0-9x]*|"") R=1920x1080;; *) R=$1;; esac
 dlx() { sudo runuser -u dlx -- env DISPLAY=:1 HOME=/home/dlx "$@"; }
 ventana() { dlx xdotool search --onlyvisible --name 'DIALux' >/dev/null 2>&1; }
@@ -31,7 +31,7 @@ if ! pgrep -u dlx -x Xvnc >/dev/null; then
   sleep 1
 fi
 for intento in 1 2; do
-  setsid bash /opt/dialux-mac/aislado.sh $2 bash /opt/dialux-mac/ejecutar.sh </dev/null >/dev/null 2>&1 &
+  setsid bash /opt/dialux-mac/aislado.sh $2 bash /opt/dialux-mac/ejecutar.sh "$3" </dev/null >/dev/null 2>&1 &
   for i in $(seq 90); do
     sleep 1
     ventana && { echo LISTO; exit; }

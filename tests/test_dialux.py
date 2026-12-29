@@ -51,7 +51,42 @@ class Plantilla(unittest.TestCase):
         self.assertIn('memory: "8GiB"', t)
         self.assertIn('"/Users/x/Años luz"', t)
         self.assertEqual(t.count("mountPoint"), 1)
+        self.assertEqual(t.count("/mnt/mac/"), 0)
         self.assertIn("hostPort: 5911", t)
+
+
+    def test_finder_solo_lectura_y_solo_si_se_activa(self):
+        m = D.montajes({"proyectos": "/Users/x/DIALux", "finder": True})
+        self.assertEqual([x["writable"] for x in m], [True, False, False, False])
+        self.assertEqual(len(D.montajes({"proyectos": "/Users/x/DIALux"})), 1)
+
+
+class Traer(unittest.TestCase):
+    def test_copia_sin_reemplazar(self):
+        with tempfile.TemporaryDirectory() as d:
+            p, o = Path(d, "DIALux"), Path(d, "Obra")
+            o.mkdir()
+            f = o / "Plan\u0303o: 1.IFC"
+            f.write_text("a")
+            self.assertEqual(D.traer(f, p), ("Pla\u00f1o_ 1.IFC", True))
+            self.assertEqual(D.traer(f, p), ("Pla\u00f1o_ 1.IFC", True))
+            f.write_text("b")
+            self.assertEqual(D.traer(f, p), ("Pla\u00f1o_ 1 (2).IFC", True))
+            self.assertEqual((p / "Pla\u00f1o_ 1.IFC").read_text(), "a")
+            self.assertEqual(sorted(x.suffix for x in p.iterdir()), [".IFC", ".IFC"])
+
+    def test_los_que_ya_estan_no_se_copian(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "sub").mkdir()
+            Path(d, "sub", "a.evo").write_text("x")
+            self.assertEqual(D.traer(d + "/sub/a.evo", d), ("sub/a.evo", False))
+
+    def test_rechaza_otros(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "a.exe").write_text("x")
+            for mala in ("a.exe", "no.evo", "."):
+                with self.assertRaises(D.Fallo, msg=mala):
+                    D.traer(os.path.join(d, mala), d + "/p")
 
 
 class Pantalla(unittest.TestCase):

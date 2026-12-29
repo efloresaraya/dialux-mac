@@ -2,9 +2,11 @@
 """DIALux evo en Mac con Apple Silicon, sin Windows. Ejecuta ./dialux ayuda"""
 import argparse
 import hashlib
+import filecmp
 import json
 import os
 import platform
+import plistlib
 import re
 import secrets
 import shutil
@@ -12,6 +14,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import unicodedata
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
@@ -24,6 +27,10 @@ LIMA_SHA = "b6b0e6701189cd8c4e549cc39e6d054dc681487798b9b774ad2cbd30c08b2bd8"
 # Instalador con el que se ha probado todo el proceso
 DIALUX_SHA = "5f9534af524106df993933fa0756e50385fef488228e9ea4134c659b3720df93"
 MIN_GB = 4
+# Lo que se puede abrir desde Finder con DIALux; los primeros los carga él solo al arrancar
+DIRECTOS = ("evo", "ifc", "ifczip", "ifcxml")
+IMPORTABLES = ("dwg", "dxf", "uld", "ldt", "ies", "m3d", "3ds")
+CARPETAS_MAC = (("Desktop", "Escritorio del Mac"), ("Documents", "Documentos del Mac"), ("Downloads", "Descargas del Mac"))
 
 
 class Fallo(Exception):
@@ -96,9 +103,48 @@ def validar_carpeta(ruta, casa=None):
     return str(p)
 
 
+def traer(ruta, proyectos):
+    """Deja el archivo donde DIALux puede verlo y devuelve su ruta dentro de esa carpeta. Nunca reemplaza otro."""
+    f, d = Path(ruta).expanduser().resolve(), Path(proyectos).resolve()
+    if not f.is_file():
+        raise Fallo("No existe el archivo: %s" % f)
+    if f.suffix[1:].lower() not in DIRECTOS + IMPORTABLES:
+        raise Fallo("DIALux no abre archivos «%s». Admite: %s." % (f.suffix or f.name, ", ".join(DIRECTOS + IMPORTABLES)))
+    if d in f.parents:
+        return str(f.relative_to(d)), False
+    base = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", unicodedata.normalize("NFC", f.stem)).rstrip(" .") or "archivo"
+    d.mkdir(parents=True, exist_ok=True)
+    n = 1
+    while True:
+        destino = d / ("%s%s%s" % (base, "" if n == 1 else " (%d)" % n, f.suffix))
+        if not destino.exists():
+            break
+        if destino.is_file() and filecmp.cmp(str(f), str(destino), shallow=False):
+            return destino.name, True
+        n += 1
+    parcial = d / (destino.name + ".copiando")
+    try:
+        shutil.copyfile(str(f), str(parcial))
+        os.rename(str(parcial), str(destino))
+    except PermissionError:
+        raise Fallo("macOS no deja leer «%s».\nPermítelo en Ajustes > Privacidad y seguridad > Archivos y carpetas." % f.name)
+    finally:
+        if parcial.exists():
+            parcial.unlink()
+    return destino.name, True
+
+
+def montajes(c):
+    """Carpetas del Mac que ve la máquina: la de proyectos (se puede escribir) y, si se activa, tres de solo lectura."""
+    m = [{"location": c["proyectos"], "mountPoint": "/mnt/proyectos", "writable": True}]
+    if c.get("finder"):
+        m += [{"location": str(Path.home() / n), "mountPoint": "/mnt/mac/" + n, "writable": False} for n, _ in CARPETAS_MAC]
+    return m
+
+
 def cargar():
     c = {"memoria_gb": memoria_auto(ram_total()), "nucleos": max(2, min(8, cpus_total() - 2)),
-         "resolucion": "auto", "version": 2, "puerto": 5911, "proyectos": str(Path.home() / "DIALux")}
+         "resolucion": "auto", "version": 2, "puerto": 5911, "proyectos": str(Path.home() / "DIALux"), "finder": False}
     if CONFIG.exists():
         guardada = json.loads(CONFIG.read_text())
         if guardada.get("version", 1) < 2 and guardada.get("resolucion") == "1920x1080":
@@ -124,17 +170,14 @@ cpus: %d
 memory: "%dGiB"
 disk: "40GiB"
 containerd: {system: false, user: false}
-mounts:
-  - location: %s
-    mountPoint: /mnt/proyectos
-    writable: true
+mounts: %s
 portForwards:
   - guestPort: 5901
     hostPort: %d
   - guestIP: "0.0.0.0"
     guestPortRange: [1, 65535]
     ignore: true
-""" % (c["nucleos"], c["memoria_gb"], json.dumps(c["proyectos"], ensure_ascii=False), c["puerto"])
+""" % (c["nucleos"], c["memoria_gb"], json.dumps(montajes(c), ensure_ascii=False), c["puerto"])
 
 
 # ---------- máquina virtual ----------
@@ -311,12 +354,14 @@ def copiar_clave():
 
 def cmd_abrir(a):
     c = cargar()
+    archivos = [(n, copia) for n, copia in (traer(x, c["proyectos"]) for x in a.archivos)]
+    directo = next((n for n, _ in archivos if Path(n).suffix[1:].lower() in DIRECTOS), "")
     encender()
     copiar_scripts()
     tam = pantalla_mac() if c["resolucion"] == "auto" else c["resolucion"]
     asegurar_servicio()
     print("Abriendo DIALux (%s)…" % tam, flush=True)
-    r = salida("bash", "/opt/dialux-mac/abrir.sh", tam, "" if a.sin_red else "--red").split()[-1:]
+    r = salida("bash", "/opt/dialux-mac/abrir.sh", tam, "" if a.sin_red else "--red", directo).split()[-1:]
     if r == ["YA"]:
         print("DIALux ya estaba abierto.")
     elif r == ["LISTO"]:
@@ -325,6 +370,18 @@ def cmd_abrir(a):
         print("DIALux sigue cargando; espera un poco más.")
     else:
         raise Fallo("DIALux no abrió después de dos intentos. Ejecuta ./dialux diagnostico y envía el resultado.")
+    # Las líneas con » también las muestra la app en un aviso
+    if archivos:
+        for n, copia in archivos:
+            ext = Path(n).suffix[1:].lower()
+            if copia:
+                print("» «%s» está ahora en %s. DIALux trabaja con esa copia." % (n, c["proyectos"]))
+            if ext in ("ifc", "ifczip", "ifcxml"):
+                print("» Importar IFC es una función de DIALux Pro (de pago, con prueba de 30 días). Con Pro: Import IFC > Carpeta del Mac > %s" % n)
+            elif ext != "evo":
+                print("» En DIALux: File > Import > Carpeta del Mac > %s" % n)
+            elif r == ["YA"] or n != directo:
+                print("» DIALux ya está abierto. Ábrelo desde ahí: File > Open > Carpeta del Mac > %s" % n)
     copiar_clave()
     print("La clave de pantalla ya está copiada: pégala con ⌘V en Compartir Pantalla.")
     if not a.sin_visor:
@@ -407,6 +464,40 @@ def cmd_clave(a):
     print("Clave de pantalla copiada. Pégala con ⌘V.")
 
 
+def aplicar_montajes(c, estado):
+    if estado != "no instalada":
+        r = lima("edit", "--tty=false", "--set", ".mounts = %s" % json.dumps(montajes(c), ensure_ascii=False), VM,
+                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        if r.returncode:
+            raise Fallo("No se pudo cambiar:\n" + r.stdout[-800:])
+
+
+def cmd_finder(a):
+    """Muestra (o deja de mostrar) Escritorio, Documentos y Descargas dentro de DIALux, solo para leer."""
+    c = cargar()
+    if a.valor is None:
+        print("DIALux %s Escritorio, Documentos y Descargas.\nPara cambiarlo: ./dialux finder si   o   ./dialux finder no" % ("ve" if c["finder"] else "no ve"))
+        return
+    nuevo = a.valor in ("si", "sí")
+    if nuevo == c["finder"]:
+        print("Ya estaba así.")
+        return
+    if nuevo:
+        print("DIALux podrá LEER todo lo que haya en Escritorio, Documentos y Descargas, y tiene acceso a internet.\n"
+              "No podrá cambiar ni borrar nada ahí: para guardar se usa %s." % c["proyectos"])
+        if not confirmar("¿Activarlo?", a.si):
+            return
+    e = estado_vm()
+    if e == "encendida":
+        cmd_apagar(a)
+        if estado_vm() == "encendida":
+            raise Fallo("No se cambió nada: hay que apagar DIALux para aplicarlo.")
+    c["finder"] = nuevo
+    aplicar_montajes(c, e)
+    guardar(c)
+    print("Listo. Al abrir DIALux %s en las ventanas de abrir e importar.%s" % (("las verás", "\nSi macOS pide permiso para esas carpetas, acéptalo.") if nuevo else ("ya no estarán", "")))
+
+
 def cmd_carpeta(a):
     c = cargar()
     if not a.ruta:
@@ -420,12 +511,8 @@ def cmd_carpeta(a):
         cmd_apagar(a)
         if estado_vm() == "encendida":
             raise Fallo("No se cambió nada: hay que apagar DIALux para aplicarlo.")
-    if e != "no instalada":
-        r = lima("edit", "--tty=false", "--set", ".mounts[0].location = %s" % json.dumps(nueva, ensure_ascii=False), VM,
-                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
-        if r.returncode:
-            raise Fallo("No se pudo cambiar:\n" + r.stdout[-800:])
     anterior, c["proyectos"] = c["proyectos"], nueva
+    aplicar_montajes(c, e)
     guardar(c)
     print("Listo. Lo que tenías sigue en %s: muévelo tú si lo quieres en la nueva." % anterior)
 
@@ -440,13 +527,40 @@ def cmd_acceso(a):
     app.parent.mkdir(exist_ok=True)
     orden = "/usr/bin/env python3 '%s' abrir" % str(REPO / "dialux").replace("'", "'\\''")
     q = lambda s: '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
-    guion = """try
-  do shell script %s
-on error m
-  display dialog m with title "DIALux" buttons {"OK"} default button 1 with icon caution
-end try""" % q("export PATH=/usr/bin:/bin:/usr/sbin:/sbin; " + orden + " 2>&1")
+    guion = """on abrir(argumentos)
+  try
+    set r to do shell script %s & argumentos & " 2>&1"
+    set avisos to ""
+    repeat with l in paragraphs of r
+      if l starts with "» " then set avisos to avisos & (text 3 thru -1 of l) & return & return
+    end repeat
+    if avisos is not "" then display dialog avisos with title "DIALux" buttons {"OK"} default button 1
+  on error m
+    display dialog m with title "DIALux" buttons {"OK"} default button 1 with icon caution
+  end try
+end abrir
+on run
+  abrir("")
+end run
+on open lista
+  set argumentos to " --"
+  repeat with f in lista
+    set argumentos to argumentos & " " & quoted form of POSIX path of f
+  end repeat
+  abrir(argumentos)
+end open""" % q("export LANG=en_US.UTF-8 PYTHONUTF8=1 PATH=/usr/bin:/bin:/usr/sbin:/sbin; " + orden)
     shutil.rmtree(str(app), ignore_errors=True)
     subprocess.run(["/usr/bin/osacompile", "-o", str(app), "-e", guion], check=True)
+    # «Abrir con» de Finder: DIALux aparece como opción, sin quitarle los DWG y demás a la app de siempre
+    info = app / "Contents" / "Info.plist"
+    p = plistlib.loads(info.read_bytes())
+    p["CFBundleIdentifier"] = "local.dialux-mac"
+    p["CFBundleDocumentTypes"] = [
+        {"CFBundleTypeName": "Archivo para DIALux", "CFBundleTypeRole": "Editor", "LSHandlerRank": rango, "CFBundleTypeExtensions": list(ext)}
+        for ext, rango in ((DIRECTOS[:1], "Default"), (DIRECTOS[1:] + IMPORTABLES, "Alternate"))]
+    info.write_bytes(plistlib.dumps(p))
+    subprocess.run(["/usr/bin/codesign", "--force", "--deep", "--sign", "-", str(app)], check=True, stderr=subprocess.DEVNULL)
+    subprocess.run(["/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-f", str(app)])
     print("Acceso creado: %s (si mueves la carpeta del repo, repite: ./dialux acceso)" % app)
 
 
@@ -489,7 +603,8 @@ def main():
     x.add_argument("--nucleos", type=int)
     x.add_argument("--reanudar", action="store_true", help="repite los pasos sobre la instalación actual")
     x.add_argument("--sin-acceso", action="store_true", help="no crear la app en Aplicaciones")
-    x = cmd("abrir", cmd_abrir, "abre DIALux")
+    x = cmd("abrir", cmd_abrir, "abre DIALux, o un archivo con DIALux: abrir plano.dwg")
+    x.add_argument("archivos", nargs="*", help="proyectos, IFC, planos o luminarias")
     x.add_argument("--sin-red", action="store_true", help="sin internet")
     x.add_argument("--sin-visor", action="store_true", help="no abrir Compartir Pantalla")
     cmd("apagar", cmd_apagar, "apaga y libera la memoria")
@@ -499,6 +614,7 @@ def main():
     cmd("estado", cmd_estado, "muestra el estado y los ajustes")
     cmd("clave", cmd_clave, "copia la clave de pantalla")
     cmd("carpeta", cmd_carpeta, "ver o cambiar la carpeta del Mac que ve DIALux").add_argument("ruta", nargs="?")
+    cmd("finder", cmd_finder, "ver Escritorio, Documentos y Descargas en DIALux: finder si").add_argument("valor", nargs="?", choices=("si", "sí", "no"))
     cmd("proyectos", cmd_proyectos, "abre la carpeta de proyectos")
     cmd("acceso", cmd_acceso, "crea DIALux.app en tus Aplicaciones")
     cmd("diagnostico", cmd_diagnostico, "información para resolver problemas")
