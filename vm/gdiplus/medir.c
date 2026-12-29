@@ -1,10 +1,13 @@
-/* gdiplus.dll intermedia para Wine. Solo cambia GdipMeasureString y GdipGetFontStyle; el resto pasa a gdiplus_wine.dll,
+/* gdiplus.dll intermedia para Wine. Solo cambia las funciones del final de este archivo; el resto pasa a gdiplus_wine.dll,
  * que es una copia del GDI+ de Wine. No modifica nada de DIALux.
  *
  * Por qué: DIALux reserva la altura de cada texto del informe con GdipMeasureString. Wine usa la altura de
  * línea redondeada a píxeles y no corta en los guiones, así que reserva de menos y la última línea
  * desaparece del PDF. Windows devuelve  líneas * interlineado + 1/8 del tamaño de letra.
- * Además, Wine llama negrita a toda letra más gruesa que la normal, y el PDF engordaba los títulos (SemiBold). */
+ * Además, Wine llama negrita a toda letra más gruesa que la normal, y el PDF engordaba los títulos (SemiBold).
+ *
+ * El diagrama polar se graba como metarchivo, en milímetros. Al reproducirlo, Wine pasa la letra de milímetros
+ * a píxeles dos veces y sale 3,78 veces más grande. Si la letra se graba en unidades de página, lo hace una vez. */
 #include <windows.h>
 
 typedef struct { float X, Y, Width, Height; } RectF;
@@ -22,6 +25,13 @@ GP(wine_GetEmHeight)(void *, int, UINT16 *);
 GP(wine_GetLineSpacing)(void *, int, UINT16 *);
 GP(wine_GetStringFormatFlags)(void *, int *);
 GP(wine_StringFormatGetGenericTypographic)(void **);
+GP(wine_DrawString)(void *, const WCHAR *, int, void *, const RectF *, void *, void *);
+GP(wine_GetImageGraphicsContext)(void *, void **);
+GP(wine_GetImageType)(void *, int *);
+GP(wine_DeleteGraphics)(void *);
+GP(wine_GetPageUnit)(void *, int *);
+GP(wine_GetPageScale)(void *, float *);
+GP(wine_GetDpiY)(void *, float *);
 
 #define VERTICAL 0x2
 #define NOWRAP   0x1000
@@ -133,6 +143,67 @@ int WINAPI GdipGetFontStyle(void *letra, int *estilo)
     {
         if (!wine_GetFontStyle(normal, &e) && (e & 1)) *estilo &= ~1; /* gruesa de por sí: no es negrita */
         wine_DeleteFont(normal);
+    }
+    wine_DeleteFontFamily(familia);
+    return st;
+}
+
+/* Lienzos abiertos que graban un metarchivo. Si no cupieran, se dibuja como siempre. */
+static void *volatile grabando[256];
+
+static BOOL cambia(void *de, void *a)
+{
+    int i;
+    for (i = 0; i < 256; i++) if (InterlockedCompareExchangePointer(&grabando[i], a, de) == de) return TRUE;
+    return FALSE;
+}
+
+static BOOL graba(void *g)
+{
+    int i;
+    for (i = 0; i < 256; i++) if (grabando[i] == g) return TRUE;
+    return FALSE;
+}
+
+int WINAPI GdipGetImageGraphicsContext(void *imagen, void **g)
+{
+    int tipo = 0, st = wine_GetImageGraphicsContext(imagen, g);
+    if (!st && !wine_GetImageType(imagen, &tipo) && tipo == 2) cambia(NULL, *g);
+    return st;
+}
+
+int WINAPI GdipDeleteGraphics(void *g)
+{
+    if (g) cambia(g, NULL);
+    return wine_DeleteGraphics(g);
+}
+
+static float pulgadas(int unidad) /* punto, pulgada, documento y milímetro; 0 si no es una medida física */
+{
+    return unidad == 3 ? 1 / 72.0f : unidad == 4 ? 1 : unidad == 5 ? 1 / 300.0f : unidad == 6 ? 1 / 25.4f : 0;
+}
+
+int WINAPI GdipDrawString(void *g, const WCHAR *s, int n, void *letra, const RectF *r, void *formato, void *pincel)
+{
+    void *familia = NULL, *nueva = NULL;
+    int pagina = 0, unidad = 0, estilo = 0, st;
+    float tam = 0, escala = 1, ppp = 96;
+    RectF x;
+
+    if (!g || !letra || !r || !graba(g) || wine_GetPageUnit(g, &pagina) || !pulgadas(pagina) ||
+        wine_GetFontUnit(letra, &unidad) || !pulgadas(unidad) || wine_GetPageScale(g, &escala) || escala <= 0 ||
+        wine_GetFontSize(letra, &tam) || wine_GetFontStyle(letra, &estilo) || wine_GetFamily(letra, &familia))
+        return wine_DrawString(g, s, n, letra, r, formato, pincel);
+
+    tam *= pulgadas(unidad) / pulgadas(pagina) / escala;
+    if (wine_CreateFont(familia, tam, estilo, 2, &nueva)) st = wine_DrawString(g, s, n, letra, r, formato, pincel);
+    else
+    {
+        x = *r;
+        /* Con la letra en píxeles, Wine encoge el margen izquierdo (1/6 de letra): se repone */
+        if (!formato && !x.Width && !wine_GetDpiY(g, &ppp)) x.X += tam / 6 * (1 - 1 / (ppp * pulgadas(pagina)));
+        st = wine_DrawString(g, s, n, nueva, &x, formato, pincel);
+        wine_DeleteFont(nueva);
     }
     wine_DeleteFontFamily(familia);
     return st;
