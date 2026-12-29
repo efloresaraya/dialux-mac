@@ -70,6 +70,7 @@ Lo que guardes en otro sitio queda dentro de la máquina virtual y se pierde al 
 | Problema | Solución |
 |---|---|
 | No acepta la clave | `./dialux clave` y pega con ⌘V |
+| No sale la @ | Se escribe igual que en el Mac (⌥2 en teclado español). Si no sale, actualiza con `git pull`, apaga y vuelve a abrir |
 | Pantalla negra | Espera 2 minutos mientras carga |
 | Se cerró o no responde | `./dialux apagar` y vuelve a abrir |
 | macOS bloquea un `.command` | Pasa si bajaste el ZIP: usa `git clone`, o clic derecho → Abrir |
@@ -84,6 +85,7 @@ Desinstalar (no borra la carpeta `DIALux`): `./dialux desinstalar`
 - El 3D lo dibuja el procesador, no la GPU: los proyectos grandes pueden ir lentos.
 - Hangover 12.0-rc3 es una versión preliminar. Guarda copias de lo importante.
 - Solo se ha probado el instalador 14.1 (5.14.1.2). Con otra versión, el extractor avisa y puede detenerse. No uses el actualizador interno de DIALux.
+- La tecla Option (⌥) funciona como AltGr para escribir símbolos, así que los atajos con Alt no están disponibles.
 - La extensión del explorador de Windows y los complementos de fabricantes no se instalan.
 
 ## Cómo funciona
