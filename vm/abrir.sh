@@ -12,6 +12,8 @@ limpiar() { sudo pkill -9 -u dlx -f 'DIALux_x64\.exe|Dial\.|Dialux\.' ; sudo pki
 limpiar
 # Medidas de texto de los informes como en Windows; si faltara, Wine usa las suyas
 sudo bash /opt/dialux-mac/gdiplus/poner.sh || echo "Aviso: los informes pueden perder líneas" >&2
+# Letras enteras en los planos de los informes (WP1, X, Y)
+sudo python3 -I /opt/dialux-mac/tahoma.py || echo "Aviso: algunas etiquetas de los planos pueden salir cortadas" >&2
 # La resolución solo se fija al arrancar la pantalla
 if pgrep -u dlx -x Xvnc >/dev/null && ! pgrep -u dlx -x Xvnc -a | grep -q -- "-geometry $R "; then
   sudo pkill -u dlx -x Xvnc; for i in $(seq 10); do pgrep -u dlx -x Xvnc >/dev/null || break; sleep 0.5; done

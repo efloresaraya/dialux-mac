@@ -8,4 +8,7 @@ E=$(dirname "$(find "$WINEPREFIX/drive_c/users" -mindepth 2 -maxdepth 2 -name De
 # El cálculo corre en otro proceso. Por defecto se comunican con ZeroMQ (sockets AF_UNIX, que Wine no admite)
 # y se queda en 0 %. DIALux trae otro modo, tuberías con nombre (0), que sí funciona.
 wine reg add 'HKCU\Software\DIAL GmbH\DIALux 5.0\Calculation' /v PipeStreamType /t REG_DWORD /d 0 /f >/dev/null 2>&1
+# El servicio de los informes cuenta como caída cada cierre brusco (apagar la máquina, por ejemplo) y con 10 ya no
+# arranca: los informes salen en blanco. Al abrir no hay nada en marcha, así que la cuenta empieza de cero.
+wine reg delete 'HKCU\Software\DIAL GmbH\DCF\Server' /v TraceCounter /f >/dev/null 2>&1
 wine DIALux_x64.exe /Loader:DxLoader > ~/dialux.log 2>&1; echo "codigo de salida: $?" >> ~/dialux.log

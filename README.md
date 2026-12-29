@@ -133,6 +133,8 @@ Mac → Lima (máquina virtual) → Ubuntu ARM → Hangover (Wine + FEX) → DIA
 - *Sin Arial*: .NET cierra el programa al escribir en un campo; se sustituye por Liberation Sans.
 - *Cálculo con ZeroMQ*: usa sockets AF_UNIX, que Wine no admite; se activa el modo de tuberías con nombre que trae DIALux.
 - *Informes sin el servicio DIAL Communication Framework*: DIALux le pide la lista de fabricantes y, si no responde, deja el informe en blanco sin avisar.
+- *El servicio cuenta los cierres bruscos*: con 10 (apagar la máquina con DIALux abierto, por ejemplo) se niega a arrancar y el informe sale en blanco; `vm/ejecutar.sh` pone la cuenta a cero al abrir.
+- *Etiquetas cortadas en los planos* (WP1, X, Y): FreeType deformaba la Tahoma de Wine a tamaños mínimos; lo corrige `vm/tahoma.py`.
 - *Medida de texto de Wine* (`GdipMeasureString`): reserva menos altura que Windows y el PDF perdía la última línea de cada texto; lo corrige `vm/gdiplus/`.
 - *Idiomas por ICU*: falla la lista de idiomas; se usa `DOTNET_SYSTEM_GLOBALIZATION_USENLS=1`.
 

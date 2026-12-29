@@ -22,6 +22,7 @@ def modulo(nombre, ruta):
 
 
 D, X = modulo("dialux_cli", RAIZ / "dialux"), modulo("extraer", RAIZ / "vm" / "extraer.py")
+T = modulo("tahoma", RAIZ / "vm" / "tahoma.py")
 
 
 def comprimir(b):
@@ -112,6 +113,38 @@ class Extractor(unittest.TestCase):
             Path(p).write_bytes(b"no soy un exe" * 100)
             with self.assertRaises(X.Formato):
                 X.main(p, os.path.join(d, "out"))
+
+
+def fuente():
+    """Fuente mínima con las tablas head y maxp, y las sumas de control bien puestas."""
+    head, maxp = bytearray(56), bytearray(32)
+    d = bytearray(struct.pack(">IHHHH", 0x10000, 2, 32, 1, 0))
+    for n, t, p in ((b"head", head, 44), (b"maxp", maxp, 100)):
+        d += struct.pack(">4sIII", n, 0, p, len(t))
+    d += head + maxp
+    struct.pack_into(">I", d, 44 + 8, (0xB1B0AFBA - sumar(d)) & 0xffffffff)
+    return bytes(d)
+
+
+def sumar(d):
+    return sum(struct.unpack(">%dI" % (len(d) // 4), d)) & 0xffffffff
+
+
+class Tahoma(unittest.TestCase):
+    def test_corrige_una_vez_y_mantiene_las_sumas(self):
+        a = fuente()
+        b = T.corregir(a)
+        self.assertEqual(struct.unpack_from(">H", b, 100 + 26)[0], 1)
+        self.assertEqual(struct.unpack_from(">I", b, 28 + 4)[0], sumar(b[100:132]))
+        self.assertEqual(sumar(b), 0xB1B0AFBA)
+        self.assertIsNone(T.corregir(b))
+
+    def test_archivos(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n in ("tahoma.ttf", "tahomabd.ttf"):
+                Path(d, n).write_bytes(fuente())
+            self.assertEqual([T.main(True, d), T.main(False, d), T.main(True, d)], [1, 0, 0])
+            self.assertEqual(sorted(os.listdir(d)), ["tahoma.ttf", "tahomabd.ttf"])
 
 
 if __name__ == "__main__":
