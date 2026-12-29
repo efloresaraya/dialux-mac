@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+"""DIALux evo en Mac con Apple Silicon, sin Windows. Ejecuta ./dialux ayuda"""
+import argparse
+import hashlib
+import json
+import os
+import platform
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent
+BASE = Path(os.environ.get("DIALUX_MAC_HOME", str(Path.home() / ".dialux-mac")))
+LIMA_DIR, LIMA_HOME, CONFIG = BASE / "lima-app", BASE / "vm", BASE / "config.json"
+LIMACTL = LIMA_DIR / "bin" / "limactl"
+VM = "dialux"
+LIMA_URL = "https://github.com/lima-vm/lima/releases/download/v2.1.1/lima-2.1.1-Darwin-arm64.tar.gz"
+LIMA_SHA = "b6b0e6701189cd8c4e549cc39e6d054dc681487798b9b774ad2cbd30c08b2bd8"
+# Instalador con el que se ha probado todo el proceso
+DIALUX_SHA = "5f9534af524106df993933fa0756e50385fef488228e9ea4134c659b3720df93"
+MIN_GB = 4
+
+
+class Fallo(Exception):
+    pass
+
+
+# ---------- configuración ----------
+def ram_total():
+    return int(subprocess.check_output(["/usr/sbin/sysctl", "-n", "hw.memsize"])) // 1024 ** 3
+
+
+def cpus_total():
+    return os.cpu_count() or 4
+
+
+def memoria_auto(total):
+    """La mitad de la RAM, entre 4 y 16 GB."""
+    return max(MIN_GB, min(16, total // 2))
+
+
+def validar_memoria(valor, total):
+    """Convierte '8', '8GB' o 'auto' a GB enteros; deja siempre 3 GB para macOS."""
+    t = str(valor).strip().lower()
+    if t == "auto":
+        return memoria_auto(total)
+    m = re.fullmatch(r"(\d+)\s*(g|gb|gib)?", t)
+    if not m:
+        raise Fallo("Escribe un número de GB, por ejemplo: 8  (o 'auto').")
+    n, maximo = int(m.group(1)), max(MIN_GB, total - 3)
+    if not MIN_GB <= n <= maximo:
+        raise Fallo("Este Mac tiene %d GB: elige entre %d y %d GB." % (total, MIN_GB, maximo))
+    return n
+
+
+def cargar():
+    c = {"memoria_gb": memoria_auto(ram_total()), "nucleos": max(2, min(8, cpus_total() - 2)),
+         "resolucion": "1920x1080", "puerto": 5911, "proyectos": str(Path.home() / "DIALux")}
+    if CONFIG.exists():
+        c.update(json.loads(CONFIG.read_text()))
+    return c
+
+
+def guardar(c):
+    BASE.mkdir(parents=True, exist_ok=True)
+    CONFIG.write_text(json.dumps(c, indent=2, ensure_ascii=False) + "\n")
+
+
+def plantilla(c):
+    """VM ligera: solo comparte la carpeta de proyectos y solo expone la pantalla, en 127.0.0.1."""
+    return """vmType: vz
+arch: aarch64
+images:
+  - location: "https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-arm64.img"
+    arch: aarch64
+cpus: %d
+memory: "%dGiB"
+disk: "40GiB"
+containerd: {system: false, user: false}
+mounts:
+  - location: %s
+    mountPoint: /mnt/proyectos
+    writable: true
+portForwards:
+  - guestPort: 5901
+    hostPort: %d
+  - guestIP: "0.0.0.0"
+    guestPortRange: [1, 65535]
+    ignore: true
+""" % (c["nucleos"], c["memoria_gb"], json.dumps(c["proyectos"], ensure_ascii=False), c["puerto"])
+
+
+# ---------- máquina virtual ----------
+def entorno():
+    return dict(os.environ, LIMA_HOME=str(LIMA_HOME), PATH="%s:%s" % (LIMACTL.parent, os.environ.get("PATH", "")))
+
+
+def lima(*args, **kw):
+    return subprocess.run([str(LIMACTL)] + list(args), env=entorno(), **kw)
+
+
+def estado_vm():
+    if not LIMACTL.exists():
+        return "no instalada"
+    r = lima("list", "--format", "{{.Name}} {{.Status}}", stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
+    for l in r.stdout.splitlines():
+        if l.split()[:1] == [VM]:
+            return {"Running": "encendida", "Stopped": "apagada"}.get(l.split()[1], l.split()[1])
+    return "no instalada"
+
+
+def dentro(*cmd, **kw):
+    return lima("shell", "--workdir", "/", VM, *cmd, **kw)
+
+
+def salida(*cmd):
+    return dentro(*cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True).stdout.strip()
+
+
+def encender():
+    e = estado_vm()
+    if e == "no instalada":
+        raise Fallo("Primero instala DIALux: abre «1 Instalar DIALux.command» o ejecuta ./dialux instalar")
+    if e != "encendida":
+        print("Encendiendo…", flush=True)
+        r = lima("start", "--tty=false", VM, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        if r.returncode:
+            raise Fallo("No se pudo encender la máquina virtual:\n" + r.stdout[-1500:])
+
+
+def sha256(ruta):
+    h = hashlib.sha256()
+    with open(str(ruta), "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def instalar_lima():
+    if LIMACTL.exists():
+        return
+    BASE.mkdir(parents=True, exist_ok=True)
+    tgz = BASE / "lima.tar.gz"
+    subprocess.run(["/usr/bin/curl", "-fL", "--retry", "3", "-#", "-o", str(tgz), LIMA_URL], check=True)
+    if sha256(tgz) != LIMA_SHA:
+        tgz.unlink()
+        raise Fallo("La descarga de Lima no coincide con su huella SHA-256. No se instaló nada.")
+    shutil.rmtree(str(LIMA_DIR), ignore_errors=True)
+    LIMA_DIR.mkdir()
+    with tarfile.open(str(tgz)) as t:
+        t.extractall(str(LIMA_DIR))
+    tgz.unlink()
+
+
+def copiar_scripts():
+    p = subprocess.Popen(["/usr/bin/tar", "--no-xattrs", "-C", str(REPO / "vm"), "-cf", "-", "."],
+                         stdout=subprocess.PIPE, env=dict(os.environ, COPYFILE_DISABLE="1"))
+    r = dentro("sudo", "sh", "-c", "mkdir -p /opt/dialux-mac && tar -C /opt/dialux-mac --no-same-owner -xf - && chmod -R a+rX /opt/dialux-mac", stdin=p.stdout)
+    if p.wait() or r.returncode:
+        raise Fallo("No se pudieron copiar los scripts a la máquina virtual.")
+
+
+def buscar_instalador(ruta):
+    if ruta:
+        p = Path(ruta).expanduser()
+        if not p.is_file():
+            raise Fallo("No existe el archivo: %s" % p)
+        return p
+    c = sorted((Path.home() / "Downloads").glob("DIALux_evo*.exe"), key=lambda p: p.stat().st_mtime)
+    if not c:
+        raise Fallo("No encuentro el instalador en Descargas.\nBájalo de https://www.dialux.com/es-ES/download y vuelve a intentarlo.")
+    return c[-1]
+
+
+def confirmar(texto, si=False):
+    return si or input(texto + " [s/N] ").strip().lower() in ("s", "si", "sí", "y", "yes")
+
+
+# ---------- comandos ----------
+def cmd_instalar(a):
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
+        raise Fallo("Hace falta un Mac con Apple Silicon (M1 o posterior).")
+    if int(platform.mac_ver()[0].split(".")[0]) < 13:
+        raise Fallo("Hace falta macOS 13 o posterior.")
+    exe, c = buscar_instalador(a.instalador), cargar()
+    if a.memoria:
+        c["memoria_gb"] = validar_memoria(a.memoria, ram_total())
+    if a.nucleos:
+        c["nucleos"] = a.nucleos
+    libre = shutil.disk_usage(str(Path.home())).free // 1024 ** 3
+    if libre < 15:
+        raise Fallo("Quedan %d GB libres y hacen falta unos 15." % libre)
+    print("Instalador: %s\nMemoria: %d GB de %d · Núcleos: %d · Proyectos: %s" % (exe.name, c["memoria_gb"], ram_total(), c["nucleos"], c["proyectos"]))
+    if sha256(exe) != DIALUX_SHA:
+        print("AVISO: no es el DIALux evo 14.1 (5.14.1.2) probado. Puede que no se pueda extraer.")
+    print("DIALux es de DIAL GmbH. Instálalo solo si aceptas su licencia (también la muestra al iniciar sesión).")
+    if not confirmar("¿Instalar? Se descargan unos 2 GB.", a.si):
+        return
+    if estado_vm() != "no instalada" and not a.reanudar:
+        raise Fallo("Ya hay una instalación. Usa --reanudar para repetir los pasos, o ./dialux desinstalar.")
+    guardar(c)
+    Path(c["proyectos"]).mkdir(parents=True, exist_ok=True)
+    print("\n[1/4] Lima"); instalar_lima()
+    print("[2/4] Creando la máquina virtual", flush=True)
+    if estado_vm() == "no instalada":
+        y = BASE / "plantilla.yaml"
+        y.write_text(plantilla(c))
+        LIMA_HOME.mkdir(parents=True, exist_ok=True)
+        registro = BASE / "instalacion.log"
+        with open(str(registro), "w") as f:
+            if lima("start", "--tty=false", "--timeout", "15m", "--name", VM, str(y), stdout=f, stderr=f).returncode:
+                raise Fallo("No se pudo crear la máquina virtual. Detalles en %s" % registro)
+    encender()
+    copiar_scripts()
+    print("[3/4] Componentes (varios minutos)", flush=True)
+    if dentro("bash", "/opt/dialux-mac/preparar.sh").returncode:
+        raise Fallo("Falló la preparación. Repite con: ./dialux instalar --reanudar")
+    dentro("sh", "-c", "umask 077; cat > ~/.vncpass.txt", input=secrets.token_hex(4).encode())
+    print("[4/4] DIALux", flush=True)
+    with open(str(exe), "rb") as f:
+        if dentro("sudo", "sh", "-c", "mkdir -p /home/dlx/dl && cat > /home/dlx/dl/instalador.exe && chown -R dlx:dlx /home/dlx/dl", stdin=f).returncode:
+            raise Fallo("No se pudo copiar el instalador.")
+    if dentro("bash", "/opt/dialux-mac/aislado.sh", "bash", "/opt/dialux-mac/instalar.sh").returncode:
+        raise Fallo("No se pudo instalar DIALux. Repite con: ./dialux instalar --reanudar")
+    if not a.sin_acceso:
+        cmd_acceso(a)
+    print("\nListo. Abre DIALux desde Aplicaciones, con «2 Abrir DIALux.command» o con: ./dialux abrir")
+
+
+def copiar_clave():
+    clave = salida("sh", "-c", "cat ~/.vncpass.txt")
+    if not clave:
+        raise Fallo("No encuentro la clave de pantalla. Repite: ./dialux instalar --reanudar")
+    subprocess.run(["/usr/bin/pbcopy"], input=clave.encode(), check=True)
+
+
+def cmd_abrir(a):
+    c = cargar()
+    encender()
+    if salida("pgrep", "-u", "dlx", "-f", "DIALux_x64.exe"):
+        print("DIALux ya estaba abierto.")
+    else:
+        copiar_scripts()
+        dentro("bash", "/opt/dialux-mac/abrir.sh", c["resolucion"], "" if a.sin_red else "--red",
+               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print("DIALux se está cargando; tarda entre 1 y 2 minutos.")
+    copiar_clave()
+    print("La clave de pantalla ya está copiada: pégala con ⌘V en Compartir Pantalla.")
+    if not a.sin_visor:
+        subprocess.run(["/usr/bin/open", "vnc://127.0.0.1:%d" % c["puerto"]])
+
+
+def cmd_apagar(a):
+    if estado_vm() != "encendida":
+        print("Ya estaba apagado.")
+        return
+    if salida("pgrep", "-u", "dlx", "-f", "DIALux_x64.exe") and not confirmar("DIALux está abierto. ¿Guardaste tu proyecto y quieres apagar?", a.si):
+        return
+    if lima("stop", VM, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+        raise Fallo("No se pudo apagar. Prueba otra vez en unos segundos.")
+    print("Apagado. La memoria vuelve a estar libre.")
+
+
+def aplicar_recursos(a, c):
+    e = estado_vm()
+    if e == "encendida":
+        cmd_apagar(a)
+        if estado_vm() == "encendida":
+            raise Fallo("No se cambió nada: hay que apagar DIALux para aplicarlo.")
+    if e != "no instalada":
+        r = lima("edit", "--tty=false", "--memory", str(c["memoria_gb"]), "--cpus", str(c["nucleos"]), VM,
+                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        if r.returncode:
+            raise Fallo("No se pudo cambiar:\n" + r.stdout[-800:])
+    guardar(c)
+    print("DIALux usará %d GB de memoria y %d núcleos la próxima vez que lo abras." % (c["memoria_gb"], c["nucleos"]))
+
+
+def cmd_memoria(a):
+    c, total = cargar(), ram_total()
+    v = a.gb
+    if v is None:
+        print("Este Mac tiene %d GB. DIALux usa ahora %d GB (recomendado: %d)." % (total, c["memoria_gb"], memoria_auto(total)))
+        v = input("¿Cuántos GB quieres darle? (Intro = no cambiar, auto = recomendado) ").strip()
+        if not v:
+            return
+    c["memoria_gb"] = validar_memoria(v, total)
+    aplicar_recursos(a, c)
+
+
+def cmd_nucleos(a):
+    c = cargar()
+    if not 1 <= a.n <= cpus_total():
+        raise Fallo("Elige entre 1 y %d núcleos." % cpus_total())
+    c["nucleos"] = a.n
+    aplicar_recursos(a, c)
+
+
+def cmd_resolucion(a):
+    m = re.fullmatch(r"(\d{4})x(\d{3,4})", a.tam.lower())
+    if not m or int(m.group(1)) > 7680:
+        raise Fallo("Usa el formato ANCHOxALTO, por ejemplo 2560x1440. DIALux recomienda al menos 1920x1080.")
+    c = cargar()
+    c["resolucion"] = a.tam.lower()
+    guardar(c)
+    print("Resolución guardada. Se aplica al apagar y volver a abrir.")
+
+
+def cmd_estado(a):
+    c = cargar()
+    print("Máquina virtual: %s\nMemoria: %d GB de %d\nNúcleos: %d de %d\nResolución: %s\nProyectos: %s" % (
+        estado_vm(), c["memoria_gb"], ram_total(), c["nucleos"], cpus_total(), c["resolucion"], c["proyectos"]))
+    if estado_vm() == "encendida":
+        print("DIALux: " + ("abierto" if salida("pgrep", "-u", "dlx", "-f", "DIALux_x64.exe") else "cerrado"))
+
+
+def cmd_clave(a):
+    encender()
+    copiar_clave()
+    print("Clave de pantalla copiada. Pégala con ⌘V.")
+
+
+def cmd_proyectos(a):
+    subprocess.run(["/usr/bin/open", cargar()["proyectos"]])
+
+
+def cmd_acceso(a):
+    """Crea DIALux.app en ~/Applications. Se genera en este Mac, así que Gatekeeper no la bloquea."""
+    app = Path.home() / "Applications" / "DIALux.app"
+    app.parent.mkdir(exist_ok=True)
+    orden = "/usr/bin/env python3 '%s' abrir" % str(REPO / "dialux").replace("'", "'\\''")
+    q = lambda s: '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    guion = """try
+  do shell script %s
+on error m
+  display dialog m with title "DIALux" buttons {"OK"} default button 1 with icon caution
+end try""" % q("export PATH=/usr/bin:/bin:/usr/sbin:/sbin; " + orden + " 2>&1")
+    shutil.rmtree(str(app), ignore_errors=True)
+    subprocess.run(["/usr/bin/osacompile", "-o", str(app), "-e", guion], check=True)
+    print("Acceso creado: %s (si mueves la carpeta del repo, repite: ./dialux acceso)" % app)
+
+
+def cmd_diagnostico(a):
+    print("macOS %s · %s · %d GB" % (platform.mac_ver()[0], platform.machine(), ram_total()))
+    cmd_estado(a)
+    if estado_vm() == "encendida":
+        dentro("bash", "/opt/dialux-mac/diagnostico.sh")
+
+
+def cmd_desinstalar(a):
+    c = cargar()
+    print("Se borrará la máquina virtual y todo lo guardado DENTRO de ella (%s).\nTus proyectos en %s NO se tocan." % (BASE, c["proyectos"]))
+    if not a.si and input("Escribe BORRAR para continuar: ").strip() != "BORRAR":
+        print("Cancelado.")
+        return
+    if LIMACTL.exists() and lima("delete", "--force", VM).returncode:
+        raise Fallo("No se pudo borrar la máquina virtual; no se eliminó nada más.")
+    for p in (LIMA_DIR, LIMA_HOME):
+        shutil.rmtree(str(p), ignore_errors=True)
+    for n in ("config.json", "plantilla.yaml", "instalacion.log"):
+        if (BASE / n).exists():
+            (BASE / n).unlink()
+    print("Desinstalado. Puedes borrar también ~/Applications/DIALux.app")
+
+
+def main():
+    sys.stdout.reconfigure(line_buffering=True)
+    p = argparse.ArgumentParser(prog="dialux", description="DIALux evo en Mac con Apple Silicon, sin Windows.")
+    s = p.add_subparsers(dest="cmd", metavar="comando")
+
+    def cmd(nombre, f, ayuda):
+        x = s.add_parser(nombre, help=ayuda)
+        x.set_defaults(f=f)
+        x.add_argument("--si", action="store_true", help="no preguntar")
+        return x
+    x = cmd("instalar", cmd_instalar, "instala todo desde el instalador oficial")
+    x.add_argument("instalador", nargs="?", help="ruta al .exe (si no, busca en Descargas)")
+    x.add_argument("--memoria", help="GB de memoria, o auto")
+    x.add_argument("--nucleos", type=int)
+    x.add_argument("--reanudar", action="store_true", help="repite los pasos sobre la instalación actual")
+    x.add_argument("--sin-acceso", action="store_true", help="no crear la app en Aplicaciones")
+    x = cmd("abrir", cmd_abrir, "abre DIALux")
+    x.add_argument("--sin-red", action="store_true", help="sin internet")
+    x.add_argument("--sin-visor", action="store_true", help="no abrir Compartir Pantalla")
+    cmd("apagar", cmd_apagar, "apaga y libera la memoria")
+    cmd("memoria", cmd_memoria, "ver o cambiar la memoria: memoria 8").add_argument("gb", nargs="?")
+    cmd("nucleos", cmd_nucleos, "cambiar los núcleos: nucleos 6").add_argument("n", type=int)
+    cmd("resolucion", cmd_resolucion, "cambiar la pantalla: resolucion 2560x1440").add_argument("tam")
+    cmd("estado", cmd_estado, "muestra el estado y los ajustes")
+    cmd("clave", cmd_clave, "copia la clave de pantalla")
+    cmd("proyectos", cmd_proyectos, "abre la carpeta de proyectos")
+    cmd("acceso", cmd_acceso, "crea DIALux.app en tus Aplicaciones")
+    cmd("diagnostico", cmd_diagnostico, "información para resolver problemas")
+    cmd("desinstalar", cmd_desinstalar, "borra la máquina virtual (no tus proyectos)")
+    args = sys.argv[1:]
+    a = p.parse_args(["--help"] if not args or args[0] == "ayuda" else args)
+    try:
+        a.f(a)
+    except Fallo as e:
+        sys.exit("Error: %s" % e)
+    except subprocess.CalledProcessError as e:
+        sys.exit("Error al ejecutar %s" % e.cmd[0])
+    except KeyboardInterrupt:
+        sys.exit("\nCancelado.")
+
+
+if __name__ == "__main__":
+    main()

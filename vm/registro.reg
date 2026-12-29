@@ -1,0 +1,27 @@
+Windows Registry Editor Version 5.00
+
+[HKEY_USERS\.DEFAULT\Software\DIAL GmbH\DIALux 5.0\CAD]
+"RenderSystem"=dword:00000001
+"LockRenderSystemSettings"=dword:00000001
+
+[HKEY_USERS\.DEFAULT\Software\DIAL GmbH\DIALux 5.0\Global]
+"SetupSource"="x64_Setup"
+
+[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\App Paths\DIALux.exe]
+@="C:\\Program Files\\DIAL GmbH\\DIALux\\DIALux.exe"
+"Path"="C:\\Program Files\\DIAL GmbH\\DIALux"
+
+[HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\Fonts]
+"Noto Sans CJK JP Light (TrueType)"="NotoSansCJKjp-Light.otf"
+"Noto Sans CJK JP Regular (TrueType)"="NotoSansCJKjp-Regular.otf"
+"Noto Sans CJK JP Medium (TrueType)"="NotoSansCJKjp-Medium.otf"
+"DIALux Report Font Light (TrueType)"="DIALuxReportFont-Light.ttf"
+"DIALux Report Font Regular (TrueType)"="DIALuxReportFont-Regular.ttf"
+"DIALux Report Font SemiBold (TrueType)"="DIALuxReportFont-SemiBold.ttf"
+
+; .NET cierra el programa si no existe Arial: se sustituye por fuentes libres equivalentes
+[HKEY_CURRENT_USER\Software\Wine\Fonts\Replacements]
+"Arial"="Liberation Sans"
+"Segoe UI"="Liberation Sans"
+"Times New Roman"="Liberation Serif"
+"Courier New"="Liberation Mono"
