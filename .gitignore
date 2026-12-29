@@ -7,3 +7,5 @@ __pycache__/
 *.v2c
 *.evo
 *.dll
+# Esta es nuestra (código en vm/gdiplus/medir.c), no de DIALux
+!vm/gdiplus/gdiplus.dll

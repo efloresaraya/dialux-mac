@@ -53,6 +53,41 @@ class Plantilla(unittest.TestCase):
         self.assertIn("hostPort: 5911", t)
 
 
+class Pantalla(unittest.TestCase):
+    def test_misma_forma_con_tope(self):
+        self.assertEqual(D.ajustar_pantalla(1920, 1080), "1920x1080")
+        self.assertEqual(D.ajustar_pantalla(1470, 956), "1470x956")
+        self.assertEqual(D.ajustar_pantalla(2560, 1440), "1920x1080")
+        w, h = map(int, D.ajustar_pantalla(3440, 1440).split("x"))
+        self.assertLessEqual(w * h, 1920 * 1080)
+        self.assertAlmostEqual(w / h, 3440 / 1440, places=1)
+
+    def test_config_antigua_pasa_a_auto_y_la_elegida_se_respeta(self):
+        with tempfile.TemporaryDirectory() as d:
+            antes, D.CONFIG = D.CONFIG, Path(d) / "config.json"
+            try:
+                D.CONFIG.write_text('{"resolucion": "1920x1080", "memoria_gb": 6}')
+                self.assertEqual((D.cargar()["resolucion"], D.cargar()["memoria_gb"]), ("auto", 6))
+                D.CONFIG.write_text('{"resolucion": "2560x1440"}')
+                self.assertEqual(D.cargar()["resolucion"], "2560x1440")
+                D.CONFIG.write_text('{"resolucion": "1920x1080", "version": 2}')
+                self.assertEqual(D.cargar()["resolucion"], "1920x1080")
+            finally:
+                D.CONFIG = antes
+
+
+class Carpeta(unittest.TestCase):
+    def test_solo_carpetas_concretas(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n in ("Documents/Obra ñ", "Library/x", ".ssh"):
+                (Path(d) / n).mkdir(parents=True)
+            self.assertTrue(D.validar_carpeta(d + "/Documents/Obra ñ", d).endswith("Obra ñ"))
+            os.symlink(d + "/.ssh", d + "/truco")
+            for mala in (d, "/", "/etc", d + "/Library/x", d + "/.ssh", d + "/truco", d + "/noexiste"):
+                with self.assertRaises(D.Fallo, msg=mala):
+                    D.validar_carpeta(mala, d)
+
+
 class Extractor(unittest.TestCase):
     def test_lee_comprimido_y_sin_comprimir(self):
         b = b"luz " * 500

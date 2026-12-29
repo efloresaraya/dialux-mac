@@ -212,6 +212,10 @@ def main(exe, destino):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--auxiliares":  # solo la carpeta "setup", sin el programa
+        with open(sys.argv[2], "rb") as fh:
+            auxiliares(mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ), sys.argv[3])
+        sys.exit()
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     try:

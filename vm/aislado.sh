@@ -23,4 +23,4 @@ exec sudo unshare -m $NET bash -c '
   ip link set lo up 2>/dev/null
   mount -t tmpfs -o ro,size=4k tmpfs /mnt/proyectos || exit 1
   exec setpriv --reuid dlx --regid dlx --init-groups --no-new-privs --inh-caps=-all env -i HOME=/home/dlx USER=dlx PATH=/usr/bin:/bin \
-    LANG=C.UTF-8 DISPLAY=:1 WINEPREFIX=/home/dlx/pfx LIBGL_ALWAYS_SOFTWARE=1 WINEDLLOVERRIDES="mshtml=" WINEDEBUG=err+all,fixme-all "$@"' _ "$@"
+    LANG=C.UTF-8 DISPLAY=:1 WINEPREFIX=/home/dlx/pfx LIBGL_ALWAYS_SOFTWARE=1 WINEDLLOVERRIDES="mshtml=;gdiplus=n,b" WINEDEBUG=err+all,fixme-all "$@"' _ "$@"

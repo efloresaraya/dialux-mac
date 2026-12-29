@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
@@ -57,11 +58,53 @@ def validar_memoria(valor, total):
     return n
 
 
+def ajustar_pantalla(ancho, alto, tope=1920 * 1080):
+    """Misma forma que la pantalla del Mac, sin pasar de Full HD: el 3D lo dibuja el procesador."""
+    f = min(1.0, (tope / float(ancho * alto)) ** 0.5)
+    return "%dx%d" % (int(ancho * f) // 2 * 2, int(alto * f) // 2 * 2)
+
+
+def pantalla_mac():
+    """Tamaño útil de la pantalla principal, sin la franja de la cámara."""
+    js = 'ObjC.import("AppKit"); var s = $.NSScreen.mainScreen, f = s.frame.size; f.width + " " + (f.height - s.safeAreaInsets.top)'
+    try:
+        r = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", js], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
+        ancho, alto = [int(float(x)) for x in r.stdout.split()]
+        if ancho >= 1024 and alto >= 600:
+            return ajustar_pantalla(ancho, alto)
+    except (ValueError, OSError, subprocess.TimeoutExpired):
+        pass
+    return "1920x1080"
+
+
+def validar_carpeta(ruta, casa=None):
+    """Carpeta que verá DIALux. Nunca el usuario completo, Library ni carpetas ocultas."""
+    casa = Path(casa or Path.home()).resolve()
+    p = Path(ruta).expanduser().resolve()
+    if not p.is_dir():
+        raise Fallo("No existe la carpeta: %s" % p)
+    if p in (casa, *casa.parents):
+        raise Fallo("Elige una carpeta concreta, no todo tu usuario ni todo el disco.")
+    if casa in p.parents:
+        partes = p.relative_to(casa).parts
+    elif Path("/Volumes") in p.parents:
+        partes = p.parts[3:]
+    else:
+        raise Fallo("Elige una carpeta de tu usuario o de un disco externo.")
+    if partes[:1] == ("Library",) or any(x.startswith(".") for x in partes):
+        raise Fallo("Esa carpeta es del sistema o está oculta; elige otra.")
+    return str(p)
+
+
 def cargar():
     c = {"memoria_gb": memoria_auto(ram_total()), "nucleos": max(2, min(8, cpus_total() - 2)),
-         "resolucion": "1920x1080", "puerto": 5911, "proyectos": str(Path.home() / "DIALux")}
+         "resolucion": "auto", "version": 2, "puerto": 5911, "proyectos": str(Path.home() / "DIALux")}
     if CONFIG.exists():
-        c.update(json.loads(CONFIG.read_text()))
+        guardada = json.loads(CONFIG.read_text())
+        if guardada.get("version", 1) < 2 and guardada.get("resolucion") == "1920x1080":
+            del guardada["resolucion"]  # era el valor de fábrica: pasa a automático
+        guardada["version"] = 2
+        c.update(guardada)
     return c
 
 
@@ -231,6 +274,34 @@ def cmd_instalar(a):
     print("\nListo. Abre DIALux desde Aplicaciones, con «2 Abrir DIALux.command» o con: ./dialux abrir")
 
 
+SERVICIO = "/home/dlx/pfx/drive_c/Program Files (x86)/DIAL GmbH/DIAL Communication Framework/DialComService.exe"
+
+
+def asegurar_servicio():
+    """Las primeras instalaciones no incluían el servicio que necesitan los informes: se añade al abrir."""
+    if salida("sudo", "sh", "-c", "test -s '%s' && echo si" % SERVICIO) == "si" or salida("pgrep", "-u", "dlx", "-f", "DIALux_x64.exe"):
+        return
+    try:
+        exe = buscar_instalador(None)
+    except Fallo:
+        print("AVISO: los informes saldrán en blanco hasta añadir un servicio de DIALux.\n"
+              "Pon el instalador DIALux evo 14.1 en Descargas y vuelve a abrir.")
+        return
+    print("Añadiendo el servicio que necesitan los informes (solo esta vez)…", flush=True)
+    with tempfile.TemporaryDirectory() as d:
+        r = subprocess.run([sys.executable, "-I", str(REPO / "vm" / "extraer.py"), "--auxiliares", str(exe), d + "/setup"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        f = Path(d) / "setup" / "dcfsetup.exe"
+        ok = r.returncode == 0 and f.is_file()
+        if ok:
+            with open(str(f), "rb") as b:
+                ok = not dentro("sudo", "sh", "-c", "mkdir -p /home/dlx/dcf && cat > /home/dlx/dcf/dcfsetup.exe && chown -R dlx:dlx /home/dlx/dcf", stdin=b).returncode
+            ok = ok and not dentro("bash", "/opt/dialux-mac/aislado.sh", "bash", "/opt/dialux-mac/servicio.sh", "/home/dlx/dcf/dcfsetup.exe").returncode
+            dentro("sudo", "rm", "-rf", "/home/dlx/dcf")
+    if not ok:
+        print("AVISO: no se pudo añadir. DIALux funciona, pero los informes saldrán en blanco.")
+
+
 def copiar_clave():
     clave = salida("sh", "-c", "cat ~/.vncpass.txt")
     if not clave:
@@ -241,13 +312,19 @@ def copiar_clave():
 def cmd_abrir(a):
     c = cargar()
     encender()
-    if salida("pgrep", "-u", "dlx", "-f", "DIALux_x64.exe"):
+    copiar_scripts()
+    tam = pantalla_mac() if c["resolucion"] == "auto" else c["resolucion"]
+    asegurar_servicio()
+    print("Abriendo DIALux (%s)…" % tam, flush=True)
+    r = salida("bash", "/opt/dialux-mac/abrir.sh", tam, "" if a.sin_red else "--red").split()[-1:]
+    if r == ["YA"]:
         print("DIALux ya estaba abierto.")
+    elif r == ["LISTO"]:
+        print("DIALux está abierto; termina de cargar en unos segundos.")
+    elif r == ["LENTO"]:
+        print("DIALux sigue cargando; espera un poco más.")
     else:
-        copiar_scripts()
-        dentro("bash", "/opt/dialux-mac/abrir.sh", c["resolucion"], "" if a.sin_red else "--red",
-               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        print("DIALux se está cargando; tarda entre 1 y 2 minutos.")
+        raise Fallo("DIALux no abrió después de dos intentos. Ejecuta ./dialux diagnostico y envía el resultado.")
     copiar_clave()
     print("La clave de pantalla ya está copiada: pégala con ⌘V en Compartir Pantalla.")
     if not a.sin_visor:
@@ -301,13 +378,19 @@ def cmd_nucleos(a):
 
 
 def cmd_resolucion(a):
+    if a.tam.lower() == "auto":
+        c = cargar()
+        c["resolucion"] = "auto"
+        guardar(c)
+        print("DIALux usará la forma de la pantalla de tu Mac (ahora %s) la próxima vez que lo abras." % pantalla_mac())
+        return
     m = re.fullmatch(r"(\d{4})x(\d{3,4})", a.tam.lower())
     if not m or int(m.group(1)) > 7680:
-        raise Fallo("Usa el formato ANCHOxALTO, por ejemplo 2560x1440. DIALux recomienda al menos 1920x1080.")
+        raise Fallo("Escribe auto, o ANCHOxALTO, por ejemplo 2560x1440.")
     c = cargar()
     c["resolucion"] = a.tam.lower()
     guardar(c)
-    print("Resolución guardada. Se aplica al apagar y volver a abrir.")
+    print("Resolución guardada. Se aplica al cerrar DIALux y volver a abrirlo.")
 
 
 def cmd_estado(a):
@@ -322,6 +405,29 @@ def cmd_clave(a):
     encender()
     copiar_clave()
     print("Clave de pantalla copiada. Pégala con ⌘V.")
+
+
+def cmd_carpeta(a):
+    c = cargar()
+    if not a.ruta:
+        print("DIALux ve esta carpeta del Mac (dentro se llama Documentos): %s\nPara cambiarla: ./dialux carpeta ~/Documents/Proyectos" % c["proyectos"])
+        return
+    nueva, e = validar_carpeta(a.ruta), estado_vm()
+    print("DIALux podrá leer, cambiar y borrar lo que haya en: %s" % nueva)
+    if not confirmar("¿Usar esta carpeta?", a.si):
+        return
+    if e == "encendida":
+        cmd_apagar(a)
+        if estado_vm() == "encendida":
+            raise Fallo("No se cambió nada: hay que apagar DIALux para aplicarlo.")
+    if e != "no instalada":
+        r = lima("edit", "--tty=false", "--set", ".mounts[0].location = %s" % json.dumps(nueva, ensure_ascii=False), VM,
+                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        if r.returncode:
+            raise Fallo("No se pudo cambiar:\n" + r.stdout[-800:])
+    anterior, c["proyectos"] = c["proyectos"], nueva
+    guardar(c)
+    print("Listo. Lo que tenías sigue en %s: muévelo tú si lo quieres en la nueva." % anterior)
 
 
 def cmd_proyectos(a):
@@ -389,9 +495,10 @@ def main():
     cmd("apagar", cmd_apagar, "apaga y libera la memoria")
     cmd("memoria", cmd_memoria, "ver o cambiar la memoria: memoria 8").add_argument("gb", nargs="?")
     cmd("nucleos", cmd_nucleos, "cambiar los núcleos: nucleos 6").add_argument("n", type=int)
-    cmd("resolucion", cmd_resolucion, "cambiar la pantalla: resolucion 2560x1440").add_argument("tam")
+    cmd("resolucion", cmd_resolucion, "cambiar la pantalla: resolucion auto, o 2560x1440").add_argument("tam")
     cmd("estado", cmd_estado, "muestra el estado y los ajustes")
     cmd("clave", cmd_clave, "copia la clave de pantalla")
+    cmd("carpeta", cmd_carpeta, "ver o cambiar la carpeta del Mac que ve DIALux").add_argument("ruta", nargs="?")
     cmd("proyectos", cmd_proyectos, "abre la carpeta de proyectos")
     cmd("acceso", cmd_acceso, "crea DIALux.app en tus Aplicaciones")
     cmd("diagnostico", cmd_diagnostico, "información para resolver problemas")

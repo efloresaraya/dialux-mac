@@ -54,14 +54,23 @@ Por defecto usa la mitad de la memoria del Mac, entre 4 y 16 GB. Siempre se rese
 ./dialux memoria 10       # fijar 10 GB
 ./dialux memoria auto     # valor recomendado
 ./dialux nucleos 6        # más núcleos = cálculos más rápidos
-./dialux resolucion 2560x1440
+./dialux resolucion auto     # forma de la pantalla de tu Mac (de fábrica)
+./dialux resolucion 1280x800 # más chica = 3D más rápido
 ```
 
-Para cambiar memoria o núcleos hay que apagar DIALux; el programa te avisa antes.
+Para cambiar memoria o núcleos hay que apagar DIALux; el programa te avisa antes. La resolución se aplica al cerrar DIALux y volver a abrirlo.
 
 ## Tus proyectos
 
-Guárdalos en **Documentos** dentro de DIALux: es la carpeta **`DIALux`** de tu usuario en el Mac. Pon ahí también los planos (DWG, PDF) y luminarias (LDT, IES) que quieras importar. DIALux no ve ninguna otra carpeta del Mac.
+Guárdalos en **Documentos** dentro de DIALux: es la carpeta **`DIALux`** de tu usuario en el Mac. Pon ahí también los planos (DWG, PDF) y luminarias (LDT, IES) que quieras importar. DIALux no ve ninguna otra carpeta del Mac: por eso al guardar un informe no aparecen Escritorio, Descargas ni las demás del Finder. En las ventanas de abrir y guardar, elige **Carpeta del Mac** (o *Documents*, es la misma) y luego ábrelo desde el Mac con `./dialux proyectos`.
+
+Para el informe en PDF: **Documentation → Show entire documentation → Save as… → PDF**.
+
+¿Prefieres otra carpeta? Elige una (DIALux podrá leerla y cambiarla):
+
+```bash
+./dialux carpeta ~/Documents/Proyectos
+```
 
 Lo que guardes en otro sitio queda dentro de la máquina virtual y se pierde al desinstalar.
 
@@ -82,9 +91,13 @@ La versión gratuita de DIALux solo admite luminarias de fabricantes miembros de
 | No acepta la clave | `./dialux clave` y pega con ⌘V |
 | No sale la @ | Se escribe igual que en el Mac (⌥2 en teclado español). Si no sale, actualiza con `git pull`, apaga y vuelve a abrir |
 | Pantalla negra | Espera 2 minutos mientras carga |
+| A veces no abre | Actualiza con `git pull`: ahora limpia lo que quedó a medio cerrar y reintenta |
+| No calza con la pantalla | `./dialux resolucion auto`, cierra DIALux y vuelve a abrirlo |
+| El 3D va lento | `./dialux nucleos 8` (o los que tenga tu Mac) y `./dialux resolucion 1280x800` |
 | Se cerró o no responde | `./dialux apagar` y vuelve a abrir |
 | macOS bloquea un `.command` | Pasa si bajaste el ZIP: usa `git clone`, o clic derecho → Abrir |
 | Moviste la carpeta del repo | `./dialux acceso` |
+| El informe sale en blanco o le faltan líneas | Actualiza con `git pull`, deja el instalador de DIALux 14.1 en Descargas, `./dialux apagar` y vuelve a abrir: se añade solo lo que falta |
 | El cálculo se queda en 0 % | Actualiza con `git pull`, apaga y vuelve a abrir |
 | Quiero DIALux en otro idioma | **File → Settings → General settings → Common → Language** |
 | Otra cosa | `./dialux diagnostico` y envía el resultado |
@@ -93,8 +106,8 @@ Desinstalar (no borra la carpeta `DIALux`): `./dialux desinstalar`
 
 ## Límites conocidos
 
-- **Estado de las pruebas:** comprobados la instalación limpia, el inicio de sesión, las vistas 2D y 3D, un cálculo sencillo de luz natural, la carpeta compartida y el cambio de memoria. **Sin probar aún:** cálculos con luminarias, proyectos grandes, y guardar, exportar o imprimir.
-- El 3D lo dibuja el procesador, no la GPU: los proyectos grandes pueden ir lentos.
+- **Estado de las pruebas:** comprobados la instalación limpia, el inicio de sesión, las vistas 2D y 3D, un cálculo con 10 luminarias (24 s), la carpeta compartida, el cambio de memoria y el informe en PDF. Un informe de 28 páginas se comparó con el que generó Windows del mismo proyecto: mismas páginas y mismas líneas de texto; algún resultado cambia en 1 lx o 0,01 por recalcularlo, y la etiqueta del plano de trabajo sale algo cortada en el dibujo. **Sin probar aún:** imprimir y exportar a otros formatos.
+- El 3D lo dibuja el procesador, no la GPU. Medido en un M4 Pro a 1920x1080 con un gimnasio de 10 luminarias y máquinas: 28 imágenes por segundo con 8 núcleos, 18 con 4 y 10 con 2.
 - Hangover 12.0-rc3 es una versión preliminar. Guarda copias de lo importante.
 - Solo se ha probado el instalador 14.1 (5.14.1.2). Con otra versión, el extractor avisa y puede detenerse. No uses el actualizador interno de DIALux.
 - La tecla Option (⌥) funciona como AltGr para escribir símbolos, así que los atajos con Alt no están disponibles.
@@ -109,7 +122,8 @@ Mac → Lima (máquina virtual) → Ubuntu ARM → Hangover (Wine + FEX) → DIA
 1. `dialux` descarga [Lima](https://github.com/lima-vm/lima) y crea una máquina virtual Ubuntu.
 2. `vm/preparar.sh` instala [Hangover](https://github.com/AndreRH/hangover), que ejecuta programas de Windows x86 en ARM.
 3. `vm/extraer.py` abre el instalador sin ejecutarlo y comprueba cada archivo con su CRC.
-4. `vm/instalar.sh` coloca DIALux, .NET 8 y Visual C++, y ejecuta el instalador de licencia que trae el propio DIALux. No se modifica ningún archivo de DIALux.
+4. `vm/instalar.sh` coloca DIALux, .NET 8 y Visual C++, y ejecuta los instaladores de la licencia y del servicio *DIAL Communication Framework* que trae el propio DIALux. No se modifica ningún archivo de DIALux.
+5. `vm/gdiplus/` corrige dos funciones de texto de Wine (código en `medir.c`, se recompila con `compilar.sh`).
 
 **Qué se descartó y por qué**
 
@@ -118,6 +132,8 @@ Mac → Lima (máquina virtual) → Ubuntu ARM → Hangover (Wine + FEX) → DIA
 - *`msiexec`*: se quedaba colgado con Rosetta; los MSI se extraen con `msitools`.
 - *Sin Arial*: .NET cierra el programa al escribir en un campo; se sustituye por Liberation Sans.
 - *Cálculo con ZeroMQ*: usa sockets AF_UNIX, que Wine no admite; se activa el modo de tuberías con nombre que trae DIALux.
+- *Informes sin el servicio DIAL Communication Framework*: DIALux le pide la lista de fabricantes y, si no responde, deja el informe en blanco sin avisar.
+- *Medida de texto de Wine* (`GdipMeasureString`): reserva menos altura que Windows y el PDF perdía la última línea de cada texto; lo corrige `vm/gdiplus/`.
 - *Idiomas por ICU*: falla la lista de idiomas; se usa `DOTNET_SYSTEM_GLOBALIZATION_USENLS=1`.
 
 ## Seguridad

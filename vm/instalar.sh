@@ -25,6 +25,8 @@ timeout -k 5 60 wine reg import /opt/dialux-mac/registro.reg >/dev/null 2>&1
 echo "  · Licencia incluida por DIALux"
 cd "$W/setup"
 timeout -k 5 90 wine DIALuxLicenseInstaller.exe dlx_license.v2c 2>&1 | grep -q "completed successfully" || { echo "El instalador de licencia de DIALux no terminó bien"; exit 1; }
+echo "  · Servicio de DIALux (informes)"
+bash /opt/dialux-mac/servicio.sh "$W/setup/dcfsetup.exe"
 # Carpeta Documentos de Windows = carpeta de proyectos del Mac
 U=$(find "$C/users" -mindepth 1 -maxdepth 1 -type d ! -name Public | head -1)
 [ -L "$U/Documents" ] && rm "$U/Documents"; [ -d "$U/Documents" ] && rmdir "$U/Documents" 2>/dev/null || true
