@@ -158,7 +158,7 @@ git pull
 |---|---|---|---|
 | El cálculo se quedaba en 0 % | Usaba ZeroMQ con sockets AF_UNIX, que Wine no admite | Se activan las tuberías con nombre que ya trae DIALux (`vm/ejecutar.sh`) | [`a9b19a6`](https://github.com/efloresaraya/dialux-mac/commit/a9b19a6) |
 | No aparecían las carpetas del Mac al guardar | DIALux solo ve la carpeta compartida, y no era fácil encontrarla | Acceso **Carpeta del Mac** en las ventanas de abrir y guardar; el resto del Mac sigue oculto por seguridad (`vm/ejecutar.sh`) | [`0270f7b`](https://github.com/efloresaraya/dialux-mac/commit/0270f7b) |
-| No se podían abrir archivos desde Finder ni ver sus carpetas | El icono no aceptaba archivos y DIALux solo ve la carpeta compartida | «Abrir con → DIALux» y, si se activa, Escritorio, Documentos y Descargas en solo lectura (`dialux`, `vm/aislado.sh`) | Este cambio |
+| No se podían abrir archivos desde Finder ni ver sus carpetas | El icono no aceptaba archivos y DIALux solo ve la carpeta compartida | «Abrir con → DIALux» y, si se activa, Escritorio, Documentos y Descargas en solo lectura (`dialux`, `vm/aislado.sh`) | [`581d0e9`](https://github.com/efloresaraya/dialux-mac/commit/581d0e9) |
 
 Lo que sigue sin resolver o sin probar está en [Límites conocidos](#límites-conocidos).
 
