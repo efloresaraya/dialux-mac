@@ -122,6 +122,7 @@ git pull
 | Volvían a salir en blanco tras varios cierres bruscos | Ese servicio cuenta los cierres bruscos (apagar con DIALux abierto, por ejemplo) y con 10 no arranca | La cuenta vuelve a cero en cada apertura (`vm/ejecutar.sh`) | [`182a03b`](https://github.com/efloresaraya/dialux-mac/commit/182a03b) |
 | Se perdía la última línea de algunos textos | Wine reserva menos altura que Windows (`GdipMeasureString`) | Medida de texto como la de Windows (`vm/gdiplus/`) | [`0270f7b`](https://github.com/efloresaraya/dialux-mac/commit/0270f7b) |
 | Títulos demasiado gruesos | Wine trata como negrita la letra SemiBold | Se distingue la negrita real (`vm/gdiplus/`) | [`0270f7b`](https://github.com/efloresaraya/dialux-mac/commit/0270f7b) |
+| Letras enormes y encimadas en el diagrama polar y la tabla UGR | Al reproducir un dibujo guardado en milímetros, Wine pasa la letra a píxeles dos veces | Se guarda en unidades de página y se convierte una sola vez (`vm/gdiplus/`) | [`7374b51`](https://github.com/efloresaraya/dialux-mac/commit/7374b51) |
 | WP1, X e Y cortadas en los planos | FreeType deformaba la fuente Tahoma de Wine a tamaños mínimos | Se corrige esa fuente (`vm/tahoma.py`) | [`182a03b`](https://github.com/efloresaraya/dialux-mac/commit/182a03b) |
 
 **Apertura, pantalla y teclado**
